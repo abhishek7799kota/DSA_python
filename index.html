@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>NPTEL MOCK TEST</title>
+
+<!-- 📈 Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+
+/* GLOBAL */
+body { margin:0; font-family:Arial; background:#f1f3f6; }
+
+.header {
+    background:#0f172a;
+    color:white;
+    padding:12px;
+    display:flex;
+    justify-content:space-between;
+    flex-wrap:wrap;
+}
+
+.container { display:flex; height:90vh; }
+
+.left { width:70%; padding:20px; overflow-y:auto; }
+
+.right {
+    width:30%;
+    background:white;
+    padding:20px;
+    border-left:2px solid #ddd;
+    overflow-y:auto;
+}
+
+.question { font-size:18px; margin-bottom:20px; }
+
+.option {
+    padding:12px;
+    margin:10px 0;
+    border:1px solid #ccc;
+    border-radius:5px;
+    cursor:pointer;
+}
+.option.selected { background:#2563eb; color:white; }
+
+.btn {
+    padding:10px 15px;
+    margin:5px;
+    border:none;
+    border-radius:5px;
+    cursor:pointer;
+}
+.save { background:#2563eb; color:white; }
+.clear { background:#ef4444; color:white; }
+.review { background:#f59e0b; color:white; }
+.nav { background:#64748b; color:white; }
+
+.palette {
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(50px,1fr));
+    gap:10px;
+}
+
+.palette button {
+    height:50px;
+    border:none;
+    border-radius:8px;
+    font-weight:bold;
+}
+
+.answered { background:#22c55e; color:white; }
+.not-answered { background:#e5e7eb; }
+.reviewed { background:#f59e0b; color:white; }
+.current { border:3px solid #1e293b; }
+
+.topic-grid {
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(150px,1fr));
+    gap:15px;
+}
+
+.topic-btn {
+    padding:15px;
+    cursor:pointer;
+    border-radius:8px;
+    border:1px solid #ccc;
+    background:white;
+}
+
+/* MOBILE */
+@media (max-width:768px){
+    .container { flex-direction:column; }
+    .left,.right { width:100%; }
+    .btn { width:100%; }
+}
+
+.hidden { display:none; }
+
+</style>
+</head>
+
+<body>
+
+<!-- TOPIC -->
+<div id="topicScreen" style="padding:30px;">
+<h2>Select Topic</h2>
+<div id="topics" class="topic-grid"></div>
+</div>
+
+<!-- EXAM -->
+<div id="examScreen" class="hidden">
+
+<div class="header">
+<div id="topicTitle"></div>
+<div>Time Left: <span id="time">1200</span>s</div>
+</div>
+
+<div class="container">
+
+<div class="left">
+<div id="questionBox" class="question"></div>
+<div id="optionsBox"></div>
+
+<button class="btn save" onclick="saveNext()">Save & Next</button>
+<button class="btn clear" onclick="clearResponse()">Clear</button>
+<button class="btn review" onclick="markReview()">Mark</button>
+
+<br>
+
+<button class="btn nav" onclick="prevQ()">Prev</button>
+<button class="btn nav" onclick="nextQ()">Next</button>
+<button class="btn save" onclick="submitExam()">Submit</button>
+</div>
+
+<div class="right">
+<h3>Palette</h3>
+<div id="palette" class="palette"></div>
+</div>
+
+</div>
+</div>
+
+<!-- RESULT -->
+<div id="resultScreen" class="hidden" style="padding:30px;">
+<h2>Result</h2>
+<p>Score: <span id="score"></span></p>
+<p>Accuracy: <span id="accuracy"></span>%</p>
+<p>Time: <span id="timeTaken"></span></p>
+
+<button onclick="showHistory()">History</button>
+<button onclick="showAnalytics()">Analytics</button>
+<button onclick="location.reload()">Restart</button>
+</div>
+
+<!-- HISTORY -->
+<div id="historyScreen" class="hidden" style="padding:30px;">
+<h2>History</h2>
+<div id="historyList"></div>
+<button onclick="location.reload()">Back</button>
+</div>
+
+<!-- ANALYTICS -->
+<div id="analyticsScreen" class="hidden" style="padding:30px;">
+<h2>Analytics</h2>
+
+<canvas id="chart"></canvas>
+
+<h3>Weak Areas</h3>
+<div id="weak"></div>
+
+<button onclick="location.reload()">Back</button>
+</div>
+
+<script>
+
+/* TOPICS */
+const topicNames = [
+"Functions_Recursion_Searching",
+"Sorting_Algorithms",
+"Merge_OOPS",
+"Linked_List",
+"Circular_Stack_Queue",
+"Trees"
+];
+
+let quizModules={},questions=[],answers=[],review=[];
+let current=0,time=1200,timer,startTime;
+
+/* LOAD */
+async function loadQuestions(){
+const res=await fetch("questions.json");
+const data=await res.json();
+
+topicNames.forEach(t=>quizModules[t]=data[t]||[]);
+
+let div=document.getElementById("topics");
+topicNames.forEach(t=>{
+let b=document.createElement("button");
+b.innerText=t;
+b.className="topic-btn";
+b.onclick=()=>startExam(t);
+div.appendChild(b);
+});
+}
+
+/* START */
+function startExam(topic){
+questions=quizModules[topic];
+answers=new Array(questions.length).fill(null);
+review=new Array(questions.length).fill(false);
+
+document.getElementById("topicTitle").innerText=topic;
+document.getElementById("topicScreen").classList.add("hidden");
+document.getElementById("examScreen").classList.remove("hidden");
+
+startTime=Date.now();
+createPalette();
+loadQ(0);
+startTimer();
+}
+
+/* LOAD Q */
+function loadQ(i){
+current=i;
+let q=questions[i];
+
+document.getElementById("questionBox").innerText=
+`Q${i+1}: ${q.q}`;
+
+let box=document.getElementById("optionsBox");
+box.innerHTML="";
+
+q.options.forEach(opt=>{
+let d=document.createElement("div");
+d.className="option";
+d.innerText=opt;
+if(answers[i]==opt)d.classList.add("selected");
+d.onclick=()=>{answers[i]=opt;loadQ(i);};
+box.appendChild(d);
+});
+
+updatePalette();
+}
+
+/* NAV */
+function nextQ(){if(current<questions.length-1)loadQ(current+1);}
+function prevQ(){if(current>0)loadQ(current-1);}
+
+/* ACTIONS */
+function saveNext(){nextQ();}
+function clearResponse(){answers[current]=null;loadQ(current);}
+function markReview(){review[current]=true;nextQ();}
+
+/* PALETTE */
+function createPalette(){
+let p=document.getElementById("palette");
+p.innerHTML="";
+for(let i=0;i<questions.length;i++){
+let b=document.createElement("button");
+b.innerText=i+1;
+b.onclick=()=>loadQ(i);
+p.appendChild(b);
+}
+}
+
+function updatePalette(){
+let btns=document.querySelectorAll("#palette button");
+btns.forEach((b,i)=>{
+b.className="";
+if(review[i])b.classList.add("reviewed");
+else if(answers[i])b.classList.add("answered");
+else b.classList.add("not-answered");
+if(i==current)b.classList.add("current");
+});
+}
+
+/* TIMER */
+function startTimer(){
+timer=setInterval(()=>{
+time--;
+document.getElementById("time").innerText=time;
+if(time<=0){clearInterval(timer);submitExam();}
+},1000);
+}
+
+/* SUBMIT */
+function submitExam(){
+clearInterval(timer);
+
+let score=0;
+questions.forEach((q,i)=>{if(answers[i]==q.ans)score++;});
+
+let acc=((score/questions.length)*100).toFixed(2);
+let t=Math.floor((Date.now()-startTime)/1000);
+
+/* SAVE */
+let history=JSON.parse(localStorage.getItem("examHistory"))||[];
+history.push({
+topic:document.getElementById("topicTitle").innerText,
+score,total:questions.length,accuracy:acc,time:t
+});
+localStorage.setItem("examHistory",JSON.stringify(history));
+
+/* SHOW */
+document.getElementById("examScreen").classList.add("hidden");
+document.getElementById("resultScreen").classList.remove("hidden");
+
+document.getElementById("score").innerText=score+"/"+questions.length;
+document.getElementById("accuracy").innerText=acc;
+document.getElementById("timeTaken").innerText=t+"s";
+}
+
+/* HISTORY */
+function showHistory(){
+document.getElementById("resultScreen").classList.add("hidden");
+document.getElementById("historyScreen").classList.remove("hidden");
+
+let history=JSON.parse(localStorage.getItem("examHistory"))||[];
+let html="";
+
+history.forEach(h=>{
+html+=`<div>${h.topic} - ${h.score}/${h.total} (${h.accuracy}%)</div>`;
+});
+
+document.getElementById("historyList").innerHTML=html;
+}
+
+/* ANALYTICS */
+function showAnalytics(){
+document.getElementById("resultScreen").classList.add("hidden");
+document.getElementById("analyticsScreen").classList.remove("hidden");
+
+let history=JSON.parse(localStorage.getItem("examHistory"))||[];
+
+let labels=[],data=[],weakHTML="",topicMap={};
+
+history.forEach(h=>{
+labels.push(h.topic);
+data.push(h.accuracy);
+
+if(!topicMap[h.topic])topicMap[h.topic]=[];
+topicMap[h.topic].push(h.accuracy);
+});
+
+/* WEAK */
+for(let t in topicMap){
+let avg=topicMap[t].reduce((a,b)=>a+parseFloat(b),0)/topicMap[t].length;
+
+if(avg<60) weakHTML+=`<div style="color:red">${t} Weak</div>`;
+else if(avg<80) weakHTML+=`<div style="color:orange">${t} Avg</div>`;
+else weakHTML+=`<div style="color:green">${t} Strong</div>`;
+}
+
+document.getElementById("weak").innerHTML=weakHTML;
+
+/* GRAPH */
+new Chart(document.getElementById("chart"),{
+type:"line",
+data:{labels,datasets:[{label:"Accuracy",data}]}
+});
+}
+
+/* INIT */
+loadQuestions();
+
+</script>
+</body>
+</html>
